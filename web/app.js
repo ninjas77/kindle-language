@@ -171,13 +171,15 @@ async function pairMac() {
   try {
     const {data,error}=await client.auth.getSession();
     if(error||!data.session)throw Error('Sign in before connecting this Mac.');
-    const response=await fetch('http://127.0.0.1:8765/pair',{
+    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),8000);
+    let response;
+    try {response=await fetch('http://127.0.0.1:8765/pair',{
       method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({access_token:data.session.access_token,refresh_token:data.session.refresh_token})
-    });
+      body:JSON.stringify({access_token:data.session.access_token,refresh_token:data.session.refresh_token}),signal:controller.signal
+    });}finally{clearTimeout(timeout);}
     if(!response.ok)throw Error('The local sync helper could not verify this account.');
     notice.textContent='This Mac is connected to your account.';
-  }catch(error){notice.textContent=error.message==='Failed to fetch'?'Start the local sync pairing helper on this Mac, then try again.':error.message;notice.classList.add('error');}
+  }catch(error){notice.textContent=error.name==='AbortError'||error.message==='Failed to fetch'?'Local connection did not complete. Use Download pairing file below.':error.message;notice.classList.add('error');}
 }
 async function downloadPairingFile() {
   const notice=$('#pair-message');notice.classList.remove('hidden','error');
