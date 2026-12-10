@@ -162,7 +162,9 @@ def dictionary_meaning(item: dict) -> str:
                 entries = json.load(response).get(item["lang"], [])
             definition = next((d.get("definition", "") for e in entries for d in e.get("definitions", []) if d.get("definition")), "")
             if definition:
-                return html.unescape(re.sub(r"<[^>]+>", "", definition)).strip()[:300]
+                clean = re.sub(r"<style\b[^>]*>.*?</style>", "", definition, flags=re.I | re.S)
+                clean = html.unescape(re.sub(r"<[^>]+>", "", clean)).strip()
+                return clean.split(" .mw-parser-output")[0][:300]
         except (HTTPError, ValueError, TimeoutError, OSError):
             continue
     return ""

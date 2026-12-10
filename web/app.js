@@ -88,6 +88,7 @@ async function dictionaryMeaning(word, stem, lang) {
         const html=entries.flatMap(entry=>entry.definitions||[]).map(def=>def.definition).find(Boolean);
         if(!html)return '';
         const element=document.createElement('div');element.innerHTML=html;
+        element.querySelectorAll('style,script').forEach(node=>node.remove());
         return element.textContent.trim().replace(/\s+/g,' ').slice(0,300);
       }catch{return '';}
     })());
@@ -152,7 +153,11 @@ async function upload(file) {
   message('Reading and importing your Kindle vocabulary…');
   try {
     const items=await parseKindle(file), existing=await allWords(), known=new Set(existing.map(w=>w.kindle_id));
-    const found=await addDictionaryMeanings(items);
+    const existingMeanings=new Map(existing.filter(w=>w.kindle_id&&w.meaning).map(w=>[w.kindle_id,w.meaning]));
+    for(const item of items)if(existingMeanings.has(item.kindle_id))item.meaning=existingMeanings.get(item.kindle_id);
+    const unresolved=items.filter(item=>!item.meaning);
+    await addDictionaryMeanings(unresolved);
+    const found=items.filter(item=>item.meaning).length;
     for(let i=0;i<items.length;i+=100)check(await client.rpc('import_kindle_batch',{items:items.slice(i,i+100)}));
     const added=items.filter(item=>!known.has(item.kindle_id)).length;
     message(`Imported ${added} new words and refreshed ${items.length-added} existing words. Found definitions for ${found}/${items.length}. Review progress was kept.`);
