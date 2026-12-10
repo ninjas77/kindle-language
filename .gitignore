@@ -1,0 +1,10 @@
+data/
+imports/
+__pycache__/
+*.pyc
+web/config.js
+hosted/node_modules/
+hosted/dist/
+web/node_modules/
+web/dist/
+web/public/config.js
