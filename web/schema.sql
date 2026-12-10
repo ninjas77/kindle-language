@@ -46,3 +46,9 @@ create policy "own words update" on public.words for update to authenticated usi
 create policy "own words delete" on public.words for delete to authenticated using ((select auth.uid()) = user_id);
 create policy "own reviews read" on public.reviews for select to authenticated using ((select auth.uid()) = user_id);
 create policy "own reviews insert" on public.reviews for insert to authenticated with check ((select auth.uid()) = user_id and exists (select 1 from public.words w where w.id = word_id and w.user_id = (select auth.uid())));
+-- API grants are explicit; anonymous visitors get no table access.
+revoke all on public.profiles, public.words, public.reviews from anon;
+grant usage on schema public to authenticated;
+grant select, insert, update on public.profiles to authenticated;
+grant select, insert, update, delete on public.words to authenticated;
+grant select, insert on public.reviews to authenticated;
