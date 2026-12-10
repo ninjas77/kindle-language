@@ -7,7 +7,7 @@ const config = window.KINDLE_CONFIG;
 const configured = config?.supabaseUrl?.startsWith('https://') && !config.supabaseUrl.includes('YOUR-PROJECT') && config.supabasePublishableKey && !config.supabasePublishableKey.includes('YOUR-PUBLISHABLE');
 const client = configured ? createClient(config.supabaseUrl, config.supabasePublishableKey) : null;
 const scheduler = fsrs({ request_retention: 0.9, maximum_interval: 36500 });
-let user = null, profile = null, state = {words:[],stats:{}}, current = null, revealed = false, guessResult = null, editId = null, authMode = 'login';
+let user = null, profile = null, state = {words:[],stats:{}}, current = null, revealed = false, guessResult = null, hintUsed = false, editId = null, authMode = 'login';
 let selectedLanguage = localStorage.getItem('kindle-language-deck') || 'all';
 const check = ({data,error}) => { if (error) throw Error(error.message); return data; };
 const todayStart = () => { const d = new Date(); d.setHours(0,0,0,0); return d.toISOString(); };
@@ -59,17 +59,79 @@ function renderStudy() {
     area.innerHTML=`<div class="study-card empty"><div style="font-size:43px">✦</div><h3>${atTarget?'Daily target reached':missing?'Add meanings to start reviewing':'All caught up for now'}</h3><p>${atTarget?'Return tomorrow, or raise your daily target above.':missing?'Kindle does not include definitions. Find one for '+escapeHtml(missing.word)+' and confirm it.':'Import more words or return when a review is due.'}</p><button class="primary" ${missing?`data-edit="${missing.id}"`:`data-go="${state.words.length?'words':'import'}"`}>${missing?'Add a meaning':state.words.length?'Browse words':'Import words'}</button></div>`;
     $('#study-subtitle').textContent='Recall, check, and revisit.'; return;
   }
-  if (!current||!available.some(w=>w.id===current.id)) {current=available[0];revealed=false;guessResult=null;}
+  if (!current||!available.some(w=>w.id===current.id)) {current=available[0];revealed=false;guessResult=null;hintUsed=false;}
   const w=current,question=masked(w.context,w.word,w.stem),hasContext=question.includes('_______');
   $('#study-subtitle').textContent=`${available.length} ready today · Recall first, then check.`;
-  area.innerHTML=`<div class="study-card"><div class="study-top"><span>${hasContext?'Fill in the missing word':'Recall the word'}</span><span>${available.length} ready</span></div><p class="eyebrow" style="margin-top:30px">Meaning clue</p><p class="context">${escapeHtml(w.meaning)}</p>${hasContext?`<p class="context">“${question}”</p>`:''}<div class="book">${w.book?'From '+escapeHtml(w.book):'Your vocabulary'}</div><div class="study-bottom">${!revealed?`<input id="guess" class="text-input" placeholder="Type the word" autocomplete="off"><div class="buttonrow"><button id="reveal" class="primary">Check answer</button></div>`:`<div class="answer"><label>${guessResult===null?'Answer':guessResult.correct?'Correct':'Not quite'}</label><div>${escapeHtml(w.word)}</div></div><p class="muted" style="font-size:13px;margin:17px 0 0">${guessResult===null?'Rate your recall honestly':`Your answer: ${escapeHtml(guessResult.guess)}. ${guessResult.correct?'Good is suggested.':'Again is suggested.'} Choose your rating below.`}</p><div class="buttonrow"><button class="rating again" data-rating="again">Again</button><button class="rating" data-rating="hard">Hard</button><button class="rating" data-rating="good">Good</button><button class="rating easy" data-rating="easy">Easy</button></div>`}</div></div>`;
+  const failed=hintUsed||!guessResult?.correct;
+  area.innerHTML=`<div class="study-card"><div class="study-top"><span>${hasContext?'Fill in the missing word':'Recall the word'}</span><span>${available.length} ready</span></div><p class="eyebrow" style="margin-top:30px">Meaning clue</p><p class="context">${escapeHtml(w.meaning)}</p><a class="book" href="https://en.wiktionary.org/wiki/${encodeURIComponent(w.stem||w.word)}" target="_blank" rel="noopener">Check Wiktionary entry ↗</a>${hasContext?`<p class="context">“${question}”</p>`:''}<div class="book">${w.book?'From '+escapeHtml(w.book):'Your vocabulary'}</div><div class="study-bottom">${!revealed?`<input id="guess" class="text-input" placeholder="Type the word" autocomplete="off"><p id="hint-text" class="muted" style="font-size:13px">${hintUsed?'Starts with '+escapeHtml(hintPrefix(w.word))+'…':''}</p><div class="buttonrow"><button id="hint" class="secondary" ${hintUsed?'disabled':''}>Give me a hint</button><button id="reveal" class="primary">Check answer</button></div>`:`<div class="answer"><label>${guessResult===null?'Answer':guessResult.correct?'Correct':'Not quite'}</label><div>${escapeHtml(w.word)}</div></div><p class="muted" style="font-size:13px;margin:17px 0 0">${failed?(hintUsed?'Hint used. This attempt counts as Again.':'This attempt counts as Again.'): `Your answer: ${escapeHtml(guessResult.guess)}. Rate how easily you recalled it.`}</p><div class="buttonrow">${failed?'<button class="rating again" data-rating="again">Continue · review sooner</button>':'<button class="rating" data-rating="hard">Hard</button><button class="rating" data-rating="good">Good</button><button class="rating easy" data-rating="easy">Easy</button>'}</div>`}</div></div>`;
   if (!revealed) $('#guess')?.focus();
+}
+function hintPrefix(word) {
+  const letters=Array.from(word).filter(ch=>/\p{L}/u.test(ch));
+  return letters.slice(0,Math.max(1,Math.ceil(letters.length*0.2))).join('');
 }
 function renderWords() {
   const query=$('#search').value.toLowerCase(),list=state.words.filter(w=>(selectedLanguage==='all'||w.lang===selectedLanguage)&&[w.word,w.stem,w.book,w.meaning].some(x=>(x||'').toLowerCase().includes(query)));
   $('#wordlist').innerHTML=list.length?list.map(w=>`<div class="word-row"><b>${escapeHtml(w.word)}<small class="language-tag">${w.lang==='es'?'ES':'EN'}</small></b><span>${escapeHtml(w.meaning||w.context||'Add a meaning')}</span><span><span class="pill ${new Date(w.due_at)<=new Date()&&!w.suspended&&!w.retired?'due':''}">${w.retired?'Done':w.suspended?'Paused':w.repetitions===0?'New':new Date(w.due_at)<=new Date()?'Due now':'Practicing'}</span></span><div class="word-actions"><button data-edit="${w.id}">Edit</button><button data-retire="${w.id}">${w.retired?'Restore':'Done'}</button><button data-delete="${w.id}">Delete</button></div></div>`).join(''):'<div class="empty"><h3>No matching words</h3></div>';
 }
 function message(text,error=false) {const el=$('#import-message');el.textContent=text;el.classList.remove('hidden');el.classList.toggle('error',error);}
+const dictionaryCache = new Map();
+async function dictionaryMeaning(word, stem, lang) {
+  const terms=[stem,word].map(x=>String(x||'').trim()).filter((x,i,a)=>x&&a.indexOf(x)===i);
+  for(const term of terms) {
+    const key=`${lang}:${term.toLowerCase()}`;
+    if(!dictionaryCache.has(key)) dictionaryCache.set(key,(async()=>{
+      try {
+        const response=await fetch(`https://en.wiktionary.org/api/rest_v1/page/definition/${encodeURIComponent(term)}`);
+        if(!response.ok)return '';
+        const entries=(await response.json())[lang]||[];
+        const html=entries.flatMap(entry=>entry.definitions||[]).map(def=>def.definition).find(Boolean);
+        if(!html)return '';
+        const element=document.createElement('div');element.innerHTML=html;
+        return element.textContent.trim().replace(/\s+/g,' ').slice(0,300);
+      }catch{return '';}
+    })());
+    const meaning=await dictionaryCache.get(key);
+    if(meaning)return meaning;
+  }
+  return '';
+}
+async function addDictionaryMeanings(items) {
+  let next=0, checked=0, found=0;
+  const workers=Array.from({length:4},async()=>{
+    while(next<items.length) {
+      const index=next++,item=items[index];
+      item.meaning=await dictionaryMeaning(item.word,item.stem,item.lang);
+      if(item.meaning)found++;
+      checked++;
+      if(checked%25===0||checked===items.length)message(`Finding definitions… ${checked}/${items.length} checked`);
+    }
+  });
+  await Promise.all(workers);
+  return found;
+}
+async function fillMissingMeanings() {
+  const missing=state.words.filter(w=>!w.meaning);
+  const notice=$('#word-message'),button=$('#fill-meanings');
+  notice.classList.remove('hidden','error');
+  if(!missing.length){notice.textContent='Every word already has a definition.';return;}
+  button.disabled=true;
+  let next=0,checked=0,found=0;
+  try {
+    await Promise.all(Array.from({length:4},async()=>{
+      while(next<missing.length) {
+        const word=missing[next++];
+        const meaning=await dictionaryMeaning(word.word,word.stem,word.lang);
+        if(meaning){check(await client.from('words').update({meaning}).eq('id',word.id).eq('user_id',user.id).eq('meaning',''));found++;}
+        checked++;
+        if(checked%25===0||checked===missing.length)notice.textContent=`Finding definitions… ${checked}/${missing.length} checked`;
+      }
+    }));
+    notice.textContent=`Found ${found} definitions. ${missing.length-found} words still need a meaning.`;
+    await refresh();
+  }catch(error){notice.textContent=error.message;notice.classList.add('error');}
+  finally{button.disabled=false;}
+}
 function kindleTime(value) {const n=Number(value);if(!Number.isFinite(n)||!n)return null;return new Date(n>1e11?n:n*1000).toISOString();}
 async function parseKindle(file) {
   if(file.size>50*1024*1024)throw Error('File is too large (50 MB limit).');
@@ -90,9 +152,10 @@ async function upload(file) {
   message('Reading and importing your Kindle vocabulary…');
   try {
     const items=await parseKindle(file), existing=await allWords(), known=new Set(existing.map(w=>w.kindle_id));
+    const found=await addDictionaryMeanings(items);
     for(let i=0;i<items.length;i+=100)check(await client.rpc('import_kindle_batch',{items:items.slice(i,i+100)}));
     const added=items.filter(item=>!known.has(item.kindle_id)).length;
-    message(`Imported ${added} new words and refreshed ${items.length-added} existing words. Review progress was kept.`);
+    message(`Imported ${added} new words and refreshed ${items.length-added} existing words. Found definitions for ${found}/${items.length}. Review progress was kept.`);
     await refresh();
   } catch(e) {message(e.message,true);}
 }
@@ -103,19 +166,15 @@ async function review(rating) {
   const next={...result.card,due:result.card.due.toISOString(),last_review:result.card.last_review?.toISOString()||null};
   check(await client.from('words').update({fsrs_card:next,due_at:next.due,repetitions:w.repetitions+1,last_reviewed_at:new Date().toISOString()}).eq('id',w.id).eq('user_id',user.id));
   check(await client.from('reviews').insert({user_id:user.id,word_id:w.id,rating}));
-  current=null;revealed=false;guessResult=null;await refresh();
+  current=null;revealed=false;guessResult=null;hintUsed=false;await refresh();
 }
 async function findMeaning() {
   const word=$('#edit-word').value.trim(),lang=$('#edit-lang').value;if(!word)return;
   $('#find-meaning').textContent='Looking up…';
   try {
-    const r=await fetch(`https://en.wiktionary.org/api/rest_v1/page/definition/${encodeURIComponent(word)}`);
-    if(!r.ok)throw Error('No definition found. Add your own meaning.');
-    const entries=(await r.json())[lang]||[];
-    const html=entries.flatMap(e=>e.definitions||[]).map(d=>d.definition).find(Boolean);
-    if(!html)throw Error('No definition found. Add your own meaning.');
-    const el=document.createElement('div');el.innerHTML=html;
-    $('#edit-meaning').value=el.textContent.trim().replace(/\s+/g,' ').slice(0,300);
+    const meaning=await dictionaryMeaning(word,word,lang);
+    if(!meaning)throw Error('No definition found. Add your own meaning.');
+    $('#edit-meaning').value=meaning;
   }catch(e){alert(e.message)}finally{$('#find-meaning').textContent='Find a definition';}
 }
 async function openWord(id) {
@@ -146,13 +205,14 @@ document.querySelectorAll('[data-auth]').forEach(b=>b.addEventListener('click',(
 $('#reset-password').addEventListener('click',async()=>{if(!client)return;const email=$('#auth-email').value.trim();if(!email){authMessage('Enter your email first.');return;}const {error}=await client.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});authMessage(error?.message||'Check your email for a password reset link.');});
 $('#sign-out').addEventListener('click',async()=>{await client.auth.signOut();await showApp(null);});
 document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;try{
-  if(b.dataset.deck){selectedLanguage=b.dataset.deck;localStorage.setItem('kindle-language-deck',selectedLanguage);current=null;revealed=false;renderDecks();renderWords();renderStudy();}
+  if(b.dataset.deck){selectedLanguage=b.dataset.deck;localStorage.setItem('kindle-language-deck',selectedLanguage);current=null;revealed=false;hintUsed=false;renderDecks();renderWords();renderStudy();}
   if(b.dataset.tab)show(b.dataset.tab);if(b.dataset.go)show(b.dataset.go);
+  if(b.id==='hint'&&current&&!revealed){hintUsed=true;$('#hint-text').textContent=`Starts with ${hintPrefix(current.word)}…`;b.disabled=true;}
   if(b.id==='reveal'){const guess=$('#guess').value.trim();guessResult=guess?{guess,correct:guess.localeCompare(current.word,undefined,{sensitivity:'accent'})===0}:null;revealed=true;renderStudy();}if(b.dataset.rating)await review(b.dataset.rating);
   if(b.dataset.edit)await openWord(b.dataset.edit);
   if(b.dataset.retire){const w=state.words.find(x=>x.id===b.dataset.retire);check(await client.from('words').update({retired:!w.retired}).eq('id',w.id).eq('user_id',user.id));await refresh();}
   if(b.dataset.delete&&confirm('Permanently delete this word and its review history?')){check(await client.from('words').delete().eq('id',b.dataset.delete).eq('user_id',user.id));await refresh();}
-  if(b.id==='add-word')await openWord(null);if(b.id==='cancel-edit')$('#modalback').classList.add('hidden');if(b.id==='find-meaning')await findMeaning();
+  if(b.id==='add-word')await openWord(null);if(b.id==='cancel-edit')$('#modalback').classList.add('hidden');if(b.id==='find-meaning')await findMeaning();if(b.id==='fill-meanings')await fillMissingMeanings();
 }catch(err){alert(err.message);}});
 $('#word-form').addEventListener('submit',async e=>{e.preventDefault();const payload={word:$('#edit-word').value.trim(),lang:$('#edit-lang').value,meaning:$('#edit-meaning').value.trim(),context:$('#edit-context').value.trim()};try{if(editId)check(await client.from('words').update({lang:payload.lang,meaning:payload.meaning,context:payload.context}).eq('id',editId).eq('user_id',user.id));else check(await client.from('words').insert({user_id:user.id,...payload}));$('#modalback').classList.add('hidden');await refresh();}catch(err){alert(err.message);}});
 $('#daily-target').addEventListener('change',async e=>{try{const daily_target=Number(e.target.value);profile=check(await client.from('profiles').update({daily_target}).eq('user_id',user.id).select().single());await refresh();}catch(err){alert(err.message);}});
