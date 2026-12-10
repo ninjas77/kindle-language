@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 import time
 import re
+import shutil
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError
@@ -20,7 +21,7 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parent
-DATA = ROOT / "data"
+DATA = Path.home() / "Library/Application Support/Kindle Language/hosted-sync"
 SESSION = DATA / "hosted_sync_session.json"
 STATE = DATA / "hosted_sync_state.json"
 MTP = Path("/Applications/OpenMTP.app/Contents/Resources/bin/mtp-cli")
@@ -269,11 +270,23 @@ def install() -> None:
     agent_dir = Path.home() / "Library/LaunchAgents"
     agent_dir.mkdir(parents=True, exist_ok=True)
     path = agent_dir / f"{LABEL}.plist"
-    config = {"Label": LABEL, "ProgramArguments": ["/usr/bin/python3", str(ROOT / "hosted_sync.py"), "once"],
+    DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(DATA, 0o700)
+    for name in ("hosted_sync_session.json", "hosted_sync_state.json"):
+        old = ROOT / "data" / name
+        target = DATA / name
+        if old.exists() and not target.exists():
+            shutil.copy2(old, target)
+            os.chmod(target, 0o600)
+            old.unlink()
+    installed_script = DATA / "hosted_sync.py"
+    if (ROOT / "hosted_sync.py").resolve() != installed_script.resolve():
+        shutil.copy2(ROOT / "hosted_sync.py", installed_script)
+    config = {"Label": LABEL, "ProgramArguments": ["/usr/bin/python3", str(installed_script), "once"],
               "EnvironmentVariables": {"KINDLE_SUPABASE_PUBLISHABLE_KEY": PUBLISHABLE},
               "StartInterval": 60, "RunAtLoad": True,
               "StandardOutPath": str(DATA / "hosted_sync.log"), "StandardErrorPath": str(DATA / "hosted_sync.log")}
-    DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
+    subprocess.run(["launchctl", "bootout", f"gui/{os.getuid()}", str(path)], capture_output=True)
     path.write_bytes(plistlib.dumps(config))
     subprocess.run(["launchctl", "bootstrap", f"gui/{os.getuid()}", str(path)], check=True)
     print(f"Installed {path}")
