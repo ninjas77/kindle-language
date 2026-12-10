@@ -159,6 +159,21 @@ async function upload(file) {
     await refresh();
   } catch(e) {message(e.message,true);}
 }
+async function pairMac() {
+  const notice=$('#pair-message');
+  notice.classList.remove('hidden','error');
+  notice.textContent='Connecting to the local sync helper…';
+  try {
+    const {data,error}=await client.auth.getSession();
+    if(error||!data.session)throw Error('Sign in before connecting this Mac.');
+    const response=await fetch('http://127.0.0.1:8765/pair',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({access_token:data.session.access_token,refresh_token:data.session.refresh_token})
+    });
+    if(!response.ok)throw Error('The local sync helper could not verify this account.');
+    notice.textContent='This Mac is connected to your account.';
+  }catch(error){notice.textContent=error.message==='Failed to fetch'?'Start the local sync pairing helper on this Mac, then try again.':error.message;notice.classList.add('error');}
+}
 async function review(rating) {
   const w=current,grades={again:Rating.Again,hard:Rating.Hard,good:Rating.Good,easy:Rating.Easy};
   const card=w.fsrs_card?{...w.fsrs_card,due:new Date(w.fsrs_card.due),last_review:w.fsrs_card.last_review?new Date(w.fsrs_card.last_review):undefined}:createEmptyCard(new Date());
@@ -212,7 +227,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
   if(b.dataset.edit)await openWord(b.dataset.edit);
   if(b.dataset.retire){const w=state.words.find(x=>x.id===b.dataset.retire);check(await client.from('words').update({retired:!w.retired}).eq('id',w.id).eq('user_id',user.id));await refresh();}
   if(b.dataset.delete&&confirm('Permanently delete this word and its review history?')){check(await client.from('words').delete().eq('id',b.dataset.delete).eq('user_id',user.id));await refresh();}
-  if(b.id==='add-word')await openWord(null);if(b.id==='cancel-edit')$('#modalback').classList.add('hidden');if(b.id==='find-meaning')await findMeaning();if(b.id==='fill-meanings')await fillMissingMeanings();
+  if(b.id==='add-word')await openWord(null);if(b.id==='cancel-edit')$('#modalback').classList.add('hidden');if(b.id==='find-meaning')await findMeaning();if(b.id==='fill-meanings')await fillMissingMeanings();if(b.id==='pair-mac')await pairMac();
 }catch(err){alert(err.message);}});
 $('#word-form').addEventListener('submit',async e=>{e.preventDefault();const payload={word:$('#edit-word').value.trim(),lang:$('#edit-lang').value,meaning:$('#edit-meaning').value.trim(),context:$('#edit-context').value.trim()};try{if(editId)check(await client.from('words').update({lang:payload.lang,meaning:payload.meaning,context:payload.context}).eq('id',editId).eq('user_id',user.id));else check(await client.from('words').insert({user_id:user.id,...payload}));$('#modalback').classList.add('hidden');await refresh();}catch(err){alert(err.message);}});
 $('#daily-target').addEventListener('change',async e=>{try{const daily_target=Number(e.target.value);profile=check(await client.from('profiles').update({daily_target}).eq('user_id',user.id).select().single());await refresh();}catch(err){alert(err.message);}});

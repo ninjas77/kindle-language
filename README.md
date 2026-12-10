@@ -6,6 +6,19 @@ A Kindle Vocabulary Builder trainer with a local app and a multiuser hosted app.
 
 The public website is in [web/](web/README.md). Visitors can create separate email/password accounts, import their own Kindle `vocab.db`, and learn English and Spanish words with definitions, retrieval quizzes, and the published FSRS spaced repetition scheduler. The website can be published on GitHub Pages with Supabase for private per-user storage. The setup steps and database schema are in [web/README.md](web/README.md).
 
+## Automatic hosted sync on macOS
+
+`hosted_sync.py` checks for a connected Kindle once a minute through a mounted USB volume or OpenMTP's bundled `mtp-cli`. It hashes the file, so an unchanged database makes no network request. A changed file is parsed locally; extracted words are sent to the paired Supabase account. New words get English Wiktionary definitions (English-English or Spanish-English). Review history and edited meanings are kept. This uses no AI API or Codex credits.
+
+On the Mac that connects to the Kindle:
+
+1. Install OpenMTP at `/Applications/OpenMTP.app` if your Kindle uses MTP. Quit the OpenMTP window before automatic checks; its USB claim can prevent the helper from reading the device.
+2. Set `KINDLE_SUPABASE_PUBLISHABLE_KEY` to the same **publishable** key used by the hosted website. This is a public client key, never a service-role key.
+3. Run `python3 hosted_sync.py pair`, then click **Connect this Mac** on the website's Import page while signed in. Pairing is accepted only from this website on `127.0.0.1` and closes after two minutes. A refresh token is stored in `data/hosted_sync_session.json` with owner-only permissions; this directory is ignored by Git.
+4. Run `python3 hosted_sync.py install`. The macOS LaunchAgent runs on login and once per minute thereafter. Run `python3 hosted_sync.py once` to test an immediate sync. Logs are at `data/hosted_sync.log`.
+
+To stop it, run `launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.kindlelanguage.hostedsync.plist`. To disconnect this Mac from your account, also delete `data/hosted_sync_session.json`.
+
 ## Run the local version
 
 On macOS, double-click **Start Kindle Language.command**. It starts the app in the background and opens your default browser. Use Safari or Chrome for the local address; Codex's in-app browser may not be able to reach it. You can close the Terminal window after it says the app is ready. If macOS asks for confirmation the first time, right-click the file and choose **Open**.

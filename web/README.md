@@ -24,6 +24,8 @@ Push the repository to GitHub. Under Settings → Secrets and variables → Acti
 
 The `vocab.db` file is opened by the visitor's browser and parsed there. Only extracted words, context, suggested definitions, and review data are stored in that visitor's account. The file itself is not uploaded. Importing the same file again keeps edited meanings and review history. Definitions come from English Wiktionary: English-to-English for English words and Spanish-to-English for Spanish words. The first dictionary sense may not fit the book sentence, so learners can edit it. Dictionary text is licensed CC BY-SA 4.0; the app links back to Wiktionary.
 
+For automatic USB imports on a Mac, use the repository's [local sync helper](../README.md#automatic-hosted-sync-on-macos) and pair it from the Import page. Its one-minute checks run through macOS, with no AI API calls.
+
 ## Study design
 
 The app uses the published `ts-fsrs` scheduler with 90% desired retention. Reviews due today come first; new words fill the remainder of the chosen daily target (default 25). It presents an English meaning and optionally a masked Kindle sentence, then asks the learner to recall the word. A hint reveals about 20% of the letters. A hint, wrong answer, or blank answer counts as **Again**; correct unaided answers can be rated Hard, Good, or Easy. A word needs a meaning before it enters the quiz. **Find missing definitions** fills gaps after import. Words may be marked **Done** (reversible) or permanently deleted.
