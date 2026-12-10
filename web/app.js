@@ -58,6 +58,9 @@ function masked(sentence,word,stem) {
   }
   return result;
 }
+function collinsUrl(word) {
+  return `https://www.collinsdictionary.com/dictionary/${word.lang==='es'?'spanish-english':'english'}/${encodeURIComponent(word.stem||word.word)}`;
+}
 function renderStudy() {
   if (!profile) return;
   const area=$('#study-area'),due=queue();
@@ -74,7 +77,7 @@ function renderStudy() {
   $('#study-subtitle').textContent=`${available.length} ready today · Recall first, then check.`;
   const failed=!guessResult?.correct;
   const actions=`<div class="buttonrow"><button class="secondary" data-skip="${w.id}">Skip today</button><button class="secondary" data-delete="${w.id}">Delete word</button></div>`;
-  area.innerHTML=`<div class="study-card"><div class="study-top"><span>${hasContext?'Fill in the missing word':'Recall the word'}</span><span>${available.length} ready</span></div><p class="eyebrow" style="margin-top:30px">Meaning clue</p><p class="context">${escapeHtml(w.meaning)}</p><a class="book" href="https://en.wiktionary.org/wiki/${encodeURIComponent(w.stem||w.word)}" target="_blank" rel="noopener">Check Wiktionary entry ↗</a>${hasContext?`<p class="context">“${question}”</p>`:''}<div class="book">${w.book?'From '+escapeHtml(w.book):'Your vocabulary'}</div><div class="study-bottom">${!revealed?`<input id="guess" class="text-input" placeholder="Type the word" autocomplete="off"><p id="hint-text" class="muted" style="font-size:13px">${hintUsed?'Starts with '+escapeHtml(hintPrefix(w.word))+'…':''}</p><div class="buttonrow"><button id="hint" class="secondary" ${hintUsed?'disabled':''}>Give me a hint</button><button id="reveal" class="primary">Check answer</button></div>${actions}`:`<div class="answer"><label>${guessResult===null?'Answer':guessResult.correct?'Correct':'Not quite'}</label><div>${escapeHtml(w.word)}</div></div><p class="muted" style="font-size:13px;margin:17px 0 0">${failed?'Not remembered. This will return sooner.':hintUsed?'Remembered with a hint. This counts as success.':'Remembered. This counts as success.'}</p><div class="buttonrow"><button class="primary" data-rating="${failed?'again':'good'}">Save and continue</button></div>${actions}`}</div></div>`;
+  area.innerHTML=`<div class="study-card"><div class="study-top"><span>${hasContext?'Fill in the missing word':'Recall the word'}</span><span>${available.length} ready</span></div><p class="eyebrow" style="margin-top:30px">Meaning clue</p><p class="context">${escapeHtml(w.meaning)}</p>${revealed?`<a class="book" href="${collinsUrl(w)}" target="_blank" rel="noopener">Check Collins dictionary ↗</a>`:``}${hasContext?`<p class="context">“${question}”</p>`:''}<div class="book">${w.book?'From '+escapeHtml(w.book):'Your vocabulary'}</div><div class="study-bottom">${!revealed?`<input id="guess" class="text-input" placeholder="Type the word" autocomplete="off"><p id="hint-text" class="muted" style="font-size:13px">${hintUsed?'Starts with '+escapeHtml(hintPrefix(w.word))+'…':''}</p><div class="buttonrow"><button id="hint" class="secondary" ${hintUsed?'disabled':''}>Give me a hint</button><button id="reveal" class="primary">Check answer</button></div>${actions}`:`<div class="answer"><label>${guessResult===null?'Answer':guessResult.correct?'Correct':'Not quite'}</label><div>${escapeHtml(w.word)}</div></div><p class="muted" style="font-size:13px;margin:17px 0 0">${failed?'Not remembered. This will return sooner.':hintUsed?'Remembered with a hint. This counts as success.':'Remembered. This counts as success.'}</p><div class="buttonrow"><button class="primary" data-rating="${failed?'again':'good'}">Save and continue</button></div>${actions}`}</div></div>`;
   if (!revealed) $('#guess')?.focus();
 }
 function hintPrefix(word) {
@@ -232,7 +235,7 @@ async function findMeaning() {
 }
 async function openWord(id) {
   editId=id||null;const w=state.words.find(x=>x.id===id);
-  $('#modal-title').textContent=w?'Edit '+w.word:'Add a word';$('#word-form').reset();$('#edit-word').value=w?.word||'';$('#edit-word').disabled=!!w;$('#edit-lang').value=w?.lang|| (selectedLanguage==='es'?'es':'en');$('#edit-meaning').value=w?.meaning||'';$('#edit-context').value=w?.context||'';$('#modalback').classList.remove('hidden');
+  $('#modal-title').textContent=w?'Edit '+w.word:'Add a word';$('#word-form').reset();$('#edit-word').value=w?.word||'';$('#edit-word').disabled=!!w;$('#edit-lang').value=w?.lang|| (selectedLanguage==='es'?'es':'en');$('#edit-meaning').value=w?.meaning||'';$('#edit-context').value=w?.context||'';const collins=$('#collins-edit-link');collins.classList.toggle('hidden',!w);if(w)collins.href=collinsUrl(w);$('#modalback').classList.remove('hidden');
 }
 async function showApp(sessionUser) {
   user=sessionUser;
