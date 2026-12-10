@@ -14,7 +14,7 @@ On the Mac that connects to the Kindle:
 
 1. Install OpenMTP at `/Applications/OpenMTP.app` if your Kindle uses MTP. Quit the OpenMTP window before automatic checks; its USB claim can prevent the helper from reading the device.
 2. Set `KINDLE_SUPABASE_PUBLISHABLE_KEY` to the same **publishable** key used by the hosted website. This is a public client key, never a service-role key.
-3. Run `python3 hosted_sync.py pair`, then click **Connect this Mac** on the website's Import page while signed in. Pairing is accepted only from this website on `127.0.0.1` and closes after two minutes. A refresh token is stored in `data/hosted_sync_session.json` with owner-only permissions; this directory is ignored by Git.
+3. Run `python3 hosted_sync.py pair`, then click **Connect this Mac** on the website's Import page while signed in. Pairing is accepted only from this website on `127.0.0.1` and closes after two minutes. If Chrome cannot complete that local request, click **Download pairing file**, then run `python3 hosted_sync.py pair-file` within five minutes. The temporary file is deleted after successful pairing. A refresh token is stored in `data/hosted_sync_session.json` with owner-only permissions; this directory is ignored by Git.
 4. Run `python3 hosted_sync.py install`. The macOS LaunchAgent runs on login and once per minute thereafter. Run `python3 hosted_sync.py once` to test an immediate sync. Logs are at `data/hosted_sync.log`.
 
 To stop it, run `launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.kindlelanguage.hostedsync.plist`. To disconnect this Mac from your account, also delete `data/hosted_sync_session.json`.

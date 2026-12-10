@@ -13,7 +13,7 @@ import subprocess
 import tempfile
 import time
 import re
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import quote
@@ -233,7 +233,7 @@ def pair() -> None:
         def log_message(self, *_):
             pass
 
-    server = HTTPServer(("127.0.0.1", 8765), Handler)
+    server = ThreadingHTTPServer(("127.0.0.1", 8765), Handler)
     server.timeout = 2
     print("Pairing is ready. Click 'Connect this Mac' in the signed-in website within two minutes.", flush=True)
     deadline = time.monotonic() + 120
@@ -243,6 +243,24 @@ def pair() -> None:
     if not paired:
         raise RuntimeError("Pairing timed out")
     print("This Mac is paired to your account.")
+
+
+def pair_file() -> None:
+    if not PUBLISHABLE:
+        raise RuntimeError("Set KINDLE_SUPABASE_PUBLISHABLE_KEY before pairing")
+    candidates = sorted(Path.home().joinpath("Downloads").glob("kindle-language-pair*.json"),
+                        key=lambda p: p.stat().st_mtime, reverse=True)
+    if not candidates:
+        raise RuntimeError("Download the pairing file from the signed-in website first")
+    path = candidates[0]
+    if time.time() - path.stat().st_mtime > 300:
+        raise RuntimeError("Pairing file is more than five minutes old; download it again")
+    tokens = json.loads(path.read_text())
+    account = api("GET", "/auth/v1/user", token=tokens["access_token"])
+    save_private(SESSION, {"access_token": tokens["access_token"],
+                           "refresh_token": tokens["refresh_token"], "user_id": account["id"]})
+    path.unlink()
+    print("This Mac is paired to your account. The temporary pairing file was removed.")
 
 
 def install() -> None:
@@ -263,6 +281,6 @@ def install() -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["once", "pair", "install"])
+    parser.add_argument("action", choices=["once", "pair", "pair-file", "install"])
     args = parser.parse_args()
-    {"once": sync_once, "pair": pair, "install": install}[args.action]()
+    {"once": sync_once, "pair": pair, "pair-file": pair_file, "install": install}[args.action]()
