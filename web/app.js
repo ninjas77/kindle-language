@@ -189,7 +189,7 @@ async function pairMac() {
       body:JSON.stringify({access_token:data.session.access_token,refresh_token:data.session.refresh_token}),signal:controller.signal
     });}finally{clearTimeout(timeout);}
     if(!response.ok)throw Error('The local sync helper could not verify this account.');
-    notice.textContent='This Mac is connected to your account.';
+    notice.textContent='This Mac is connected. Sign in again in this browser to give it a separate session.';
   }catch(error){notice.textContent=error.name==='AbortError'||error.message==='Failed to fetch'?'Local connection did not complete. Use Download pairing file below.':error.message;notice.classList.add('error');}
 }
 async function downloadPairingFile() {
@@ -200,7 +200,7 @@ async function downloadPairingFile() {
   const url=URL.createObjectURL(new Blob([JSON.stringify(payload)],{type:'application/json'}));
   const link=document.createElement('a');link.href=url;link.download='kindle-language-pair.json';
   document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
-  notice.textContent='Pairing file downloaded. Run python3 hosted_sync.py pair-file on this Mac within five minutes.';
+  notice.textContent='Pairing file downloaded. Run python3 hosted_sync.py pair-file within five minutes, then sign in again in this browser.';
 }
 async function review(rating) {
   const w=current,grades={again:Rating.Again,good:Rating.Good};
