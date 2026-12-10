@@ -146,11 +146,12 @@ def parse_vocab(payload: bytes) -> list[dict]:
 
 def known_kindle_ids(token: str) -> set[str]:
     result = set()
-    for offset in range(0, 100000, 1000):
-        rows = api("GET", f"/rest/v1/words?select=kindle_id&limit=1000&offset={offset}", token=token)
-        result.update(row["kindle_id"] for row in rows if row["kindle_id"])
-        if len(rows) < 1000:
-            break
+    for table in ("words", "deleted_kindle_words"):
+        for offset in range(0, 100000, 1000):
+            rows = api("GET", f"/rest/v1/{table}?select=kindle_id&limit=1000&offset={offset}", token=token)
+            result.update(row["kindle_id"] for row in rows if row["kindle_id"])
+            if len(rows) < 1000:
+                break
     return result
 
 

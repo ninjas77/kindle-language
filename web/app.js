@@ -11,6 +11,7 @@ let user = null, profile = null, state = {words:[],stats:{}}, current = null, re
 let selectedLanguage = localStorage.getItem('kindle-language-deck') || 'all';
 const check = ({data,error}) => { if (error) throw Error(error.message); return data; };
 const todayStart = () => { const d = new Date(); d.setHours(0,0,0,0); return d.toISOString(); };
+const nextLocalMidnight = () => { const d = new Date(); d.setDate(d.getDate()+1); d.setHours(0,0,0,0); return d.toISOString(); };
 
 async function allWords() {
   const result = [];
@@ -20,20 +21,29 @@ async function allWords() {
     if (page.length < 1000) return result;
   }
 }
+async function deletedKindleIds() {
+  const ids=new Set();
+  for(let from=0;;from+=1000) {
+    const page=check(await client.from('deleted_kindle_words').select('kindle_id').eq('user_id',user.id).range(from,from+999));
+    page.forEach(row=>ids.add(row.kindle_id));
+    if(page.length<1000)return ids;
+  }
+}
 async function refresh() {
   if (!user || !profile) return;
   const words = await allWords();
   const {count,error} = await client.from('reviews').select('id',{count:'exact',head:true}).eq('user_id',user.id).gte('reviewed_at',todayStart());
   if (error) throw Error(error.message);
   const active = words.filter(w=>!w.retired&&!w.suspended);
-  state = { words, stats:{total:active.length, due:active.filter(w=>w.repetitions>0 && new Date(w.due_at)<=new Date()).length, new:active.filter(w=>w.repetitions===0).length, learning:active.filter(w=>w.repetitions>0).length, reviewed_today:count||0} };
+  const ready = active.filter(w=>!w.skip_until||new Date(w.skip_until)<=new Date());
+  state = { words, stats:{total:active.length, due:ready.filter(w=>w.repetitions>0 && new Date(w.due_at)<=new Date()).length, new:active.filter(w=>w.repetitions===0).length, learning:active.filter(w=>w.repetitions>0).length, reviewed_today:count||0} };
   renderStats(); renderDecks(); renderWords(); renderStudy();
 }
 function show(tab) { document.querySelectorAll('.view').forEach(v=>v.classList.toggle('hidden',v.id!==tab)); document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab)); if (tab==='study') renderStudy(); window.scrollTo({top:0,behavior:'smooth'}); }
 function renderStats() { const s=state.stats; $('#hero-due').textContent=s.due; $('#stat-total').textContent=s.total; $('#stat-new').textContent=s.new; $('#stat-learning').textContent=s.learning; $('#stat-today').textContent=s.reviewed_today; $('#daily-target').value=profile.daily_target; $('#daily-target-label').textContent=profile.daily_target; }
 function renderDecks() { document.querySelectorAll('[data-deck]').forEach(b=>b.classList.toggle('active',b.dataset.deck===selectedLanguage)); }
 function queue() {
-  const active=state.words.filter(w=>!w.retired&&!w.suspended&&(selectedLanguage==='all'||w.lang===selectedLanguage));
+  const active=state.words.filter(w=>!w.retired&&!w.suspended&&(!w.skip_until||new Date(w.skip_until)<=new Date())&&(selectedLanguage==='all'||w.lang===selectedLanguage));
   const due=active.filter(w=>w.repetitions>0&&new Date(w.due_at)<=new Date()).sort((a,b)=>new Date(a.due_at)-new Date(b.due_at));
   const newWords=active.filter(w=>w.repetitions===0&&w.meaning).sort((a,b)=>new Date(a.created_at)-new Date(b.created_at));
   const remaining=Math.max(0,profile.daily_target-state.stats.reviewed_today);
@@ -62,8 +72,9 @@ function renderStudy() {
   if (!current||!available.some(w=>w.id===current.id)) {current=available[0];revealed=false;guessResult=null;hintUsed=false;}
   const w=current,question=masked(w.context,w.word,w.stem),hasContext=question.includes('_______');
   $('#study-subtitle').textContent=`${available.length} ready today · Recall first, then check.`;
-  const failed=hintUsed||!guessResult?.correct;
-  area.innerHTML=`<div class="study-card"><div class="study-top"><span>${hasContext?'Fill in the missing word':'Recall the word'}</span><span>${available.length} ready</span></div><p class="eyebrow" style="margin-top:30px">Meaning clue</p><p class="context">${escapeHtml(w.meaning)}</p><a class="book" href="https://en.wiktionary.org/wiki/${encodeURIComponent(w.stem||w.word)}" target="_blank" rel="noopener">Check Wiktionary entry ↗</a>${hasContext?`<p class="context">“${question}”</p>`:''}<div class="book">${w.book?'From '+escapeHtml(w.book):'Your vocabulary'}</div><div class="study-bottom">${!revealed?`<input id="guess" class="text-input" placeholder="Type the word" autocomplete="off"><p id="hint-text" class="muted" style="font-size:13px">${hintUsed?'Starts with '+escapeHtml(hintPrefix(w.word))+'…':''}</p><div class="buttonrow"><button id="hint" class="secondary" ${hintUsed?'disabled':''}>Give me a hint</button><button id="reveal" class="primary">Check answer</button></div>`:`<div class="answer"><label>${guessResult===null?'Answer':guessResult.correct?'Correct':'Not quite'}</label><div>${escapeHtml(w.word)}</div></div><p class="muted" style="font-size:13px;margin:17px 0 0">${failed?(hintUsed?'Hint used. This attempt counts as Again.':'This attempt counts as Again.'): `Your answer: ${escapeHtml(guessResult.guess)}. Rate how easily you recalled it.`}</p><div class="buttonrow">${failed?'<button class="rating again" data-rating="again">Continue · review sooner</button>':'<button class="rating" data-rating="hard">Hard</button><button class="rating" data-rating="good">Good</button><button class="rating easy" data-rating="easy">Easy</button>'}</div>`}</div></div>`;
+  const failed=!guessResult?.correct;
+  const actions=`<div class="buttonrow"><button class="secondary" data-skip="${w.id}">Skip today</button><button class="secondary" data-delete="${w.id}">Delete word</button></div>`;
+  area.innerHTML=`<div class="study-card"><div class="study-top"><span>${hasContext?'Fill in the missing word':'Recall the word'}</span><span>${available.length} ready</span></div><p class="eyebrow" style="margin-top:30px">Meaning clue</p><p class="context">${escapeHtml(w.meaning)}</p><a class="book" href="https://en.wiktionary.org/wiki/${encodeURIComponent(w.stem||w.word)}" target="_blank" rel="noopener">Check Wiktionary entry ↗</a>${hasContext?`<p class="context">“${question}”</p>`:''}<div class="book">${w.book?'From '+escapeHtml(w.book):'Your vocabulary'}</div><div class="study-bottom">${!revealed?`<input id="guess" class="text-input" placeholder="Type the word" autocomplete="off"><p id="hint-text" class="muted" style="font-size:13px">${hintUsed?'Starts with '+escapeHtml(hintPrefix(w.word))+'…':''}</p><div class="buttonrow"><button id="hint" class="secondary" ${hintUsed?'disabled':''}>Give me a hint</button><button id="reveal" class="primary">Check answer</button></div>${actions}`:`<div class="answer"><label>${guessResult===null?'Answer':guessResult.correct?'Correct':'Not quite'}</label><div>${escapeHtml(w.word)}</div></div><p class="muted" style="font-size:13px;margin:17px 0 0">${failed?'Not remembered. This will return sooner.':hintUsed?'Remembered with a hint. This counts as success.':'Remembered. This counts as success.'}</p><div class="buttonrow"><button class="primary" data-rating="${failed?'again':'good'}">Save and continue</button></div>${actions}`}</div></div>`;
   if (!revealed) $('#guess')?.focus();
 }
 function hintPrefix(word) {
@@ -72,7 +83,7 @@ function hintPrefix(word) {
 }
 function renderWords() {
   const query=$('#search').value.toLowerCase(),list=state.words.filter(w=>(selectedLanguage==='all'||w.lang===selectedLanguage)&&[w.word,w.stem,w.book,w.meaning].some(x=>(x||'').toLowerCase().includes(query)));
-  $('#wordlist').innerHTML=list.length?list.map(w=>`<div class="word-row"><b>${escapeHtml(w.word)}<small class="language-tag">${w.lang==='es'?'ES':'EN'}</small></b><span>${escapeHtml(w.meaning||w.context||'Add a meaning')}</span><span><span class="pill ${new Date(w.due_at)<=new Date()&&!w.suspended&&!w.retired?'due':''}">${w.retired?'Done':w.suspended?'Paused':w.repetitions===0?'New':new Date(w.due_at)<=new Date()?'Due now':'Practicing'}</span></span><div class="word-actions"><button data-edit="${w.id}">Edit</button><button data-retire="${w.id}">${w.retired?'Restore':'Done'}</button><button data-delete="${w.id}">Delete</button></div></div>`).join(''):'<div class="empty"><h3>No matching words</h3></div>';
+  $('#wordlist').innerHTML=list.length?list.map(w=>`<div class="word-row"><b>${escapeHtml(w.word)}<small class="language-tag">${w.lang==='es'?'ES':'EN'}</small></b><span>${escapeHtml(w.meaning||w.context||'Add a meaning')}</span><span><span class="pill ${new Date(w.due_at)<=new Date()&&!w.suspended&&!w.retired&&(!w.skip_until||new Date(w.skip_until)<=new Date())?'due':''}">${w.retired?'Done':w.suspended?'Paused':w.skip_until&&new Date(w.skip_until)>new Date()?'Skipped today':w.repetitions===0?'New':new Date(w.due_at)<=new Date()?'Due now':'Practicing'}</span></span><div class="word-actions"><button data-edit="${w.id}">Edit</button><button data-retire="${w.id}">${w.retired?'Restore':'Done'}</button><button data-delete="${w.id}">Delete</button></div></div>`).join(''):'<div class="empty"><h3>No matching words</h3></div>';
 }
 function message(text,error=false) {const el=$('#import-message');el.textContent=text;el.classList.remove('hidden');el.classList.toggle('error',error);}
 const dictionaryCache = new Map();
@@ -152,7 +163,7 @@ async function upload(file) {
   if(!file)return;
   message('Reading and importing your Kindle vocabulary…');
   try {
-    const items=await parseKindle(file), existing=await allWords(), known=new Set(existing.map(w=>w.kindle_id));
+    const parsed=await parseKindle(file), deleted=await deletedKindleIds(), items=parsed.filter(item=>!deleted.has(item.kindle_id)), existing=await allWords(), known=new Set(existing.map(w=>w.kindle_id));
     const existingMeanings=new Map(existing.filter(w=>w.kindle_id&&w.meaning).map(w=>[w.kindle_id,w.meaning]));
     for(const item of items)if(existingMeanings.has(item.kindle_id))item.meaning=existingMeanings.get(item.kindle_id);
     const unresolved=items.filter(item=>!item.meaning);
@@ -160,7 +171,7 @@ async function upload(file) {
     const found=items.filter(item=>item.meaning).length;
     for(let i=0;i<items.length;i+=100)check(await client.rpc('import_kindle_batch',{items:items.slice(i,i+100)}));
     const added=items.filter(item=>!known.has(item.kindle_id)).length;
-    message(`Imported ${added} new words and refreshed ${items.length-added} existing words. Found definitions for ${found}/${items.length}. Review progress was kept.`);
+    message(`Imported ${added} new words and refreshed ${items.length-added} existing words. Skipped ${parsed.length-items.length} words you deleted. Found definitions for ${found}/${items.length}. Review progress was kept.`);
     await refresh();
   } catch(e) {message(e.message,true);}
 }
@@ -192,12 +203,22 @@ async function downloadPairingFile() {
   notice.textContent='Pairing file downloaded. Run python3 hosted_sync.py pair-file on this Mac within five minutes.';
 }
 async function review(rating) {
-  const w=current,grades={again:Rating.Again,hard:Rating.Hard,good:Rating.Good,easy:Rating.Easy};
+  const w=current,grades={again:Rating.Again,good:Rating.Good};
   const card=w.fsrs_card?{...w.fsrs_card,due:new Date(w.fsrs_card.due),last_review:w.fsrs_card.last_review?new Date(w.fsrs_card.last_review):undefined}:createEmptyCard(new Date());
   const result=scheduler.next(card,new Date(),grades[rating]);
   const next={...result.card,due:result.card.due.toISOString(),last_review:result.card.last_review?.toISOString()||null};
   check(await client.from('words').update({fsrs_card:next,due_at:next.due,repetitions:w.repetitions+1,last_reviewed_at:new Date().toISOString()}).eq('id',w.id).eq('user_id',user.id));
   check(await client.from('reviews').insert({user_id:user.id,word_id:w.id,rating}));
+  current=null;revealed=false;guessResult=null;hintUsed=false;await refresh();
+}
+async function skipWord(id) {
+  check(await client.from('words').update({skip_until:nextLocalMidnight()}).eq('id',id).eq('user_id',user.id));
+  current=null;revealed=false;guessResult=null;hintUsed=false;await refresh();
+}
+async function deleteWord(id) {
+  const word=state.words.find(w=>w.id===id);
+  if(!word||!confirm(`Permanently delete “${word.word}” and its review history?`))return;
+  check(await client.rpc('delete_kindle_word',{word_id:id}));
   current=null;revealed=false;guessResult=null;hintUsed=false;await refresh();
 }
 async function findMeaning() {
@@ -241,9 +262,10 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
   if(b.dataset.tab)show(b.dataset.tab);if(b.dataset.go)show(b.dataset.go);
   if(b.id==='hint'&&current&&!revealed){hintUsed=true;$('#hint-text').textContent=`Starts with ${hintPrefix(current.word)}…`;b.disabled=true;}
   if(b.id==='reveal'){const guess=$('#guess').value.trim();guessResult=guess?{guess,correct:guess.localeCompare(current.word,undefined,{sensitivity:'accent'})===0}:null;revealed=true;renderStudy();}if(b.dataset.rating)await review(b.dataset.rating);
+  if(b.dataset.skip)await skipWord(b.dataset.skip);
   if(b.dataset.edit)await openWord(b.dataset.edit);
   if(b.dataset.retire){const w=state.words.find(x=>x.id===b.dataset.retire);check(await client.from('words').update({retired:!w.retired}).eq('id',w.id).eq('user_id',user.id));await refresh();}
-  if(b.dataset.delete&&confirm('Permanently delete this word and its review history?')){check(await client.from('words').delete().eq('id',b.dataset.delete).eq('user_id',user.id));await refresh();}
+  if(b.dataset.delete)await deleteWord(b.dataset.delete);
   if(b.id==='add-word')await openWord(null);if(b.id==='cancel-edit')$('#modalback').classList.add('hidden');if(b.id==='find-meaning')await findMeaning();if(b.id==='fill-meanings')await fillMissingMeanings();if(b.id==='pair-mac')await pairMac();if(b.id==='pair-file')await downloadPairingFile();
 }catch(err){alert(err.message);}});
 $('#word-form').addEventListener('submit',async e=>{e.preventDefault();const payload={word:$('#edit-word').value.trim(),lang:$('#edit-lang').value,meaning:$('#edit-meaning').value.trim(),context:$('#edit-context').value.trim()};try{if(editId)check(await client.from('words').update({lang:payload.lang,meaning:payload.meaning,context:payload.context}).eq('id',editId).eq('user_id',user.id));else check(await client.from('words').insert({user_id:user.id,...payload}));$('#modalback').classList.add('hidden');await refresh();}catch(err){alert(err.message);}});

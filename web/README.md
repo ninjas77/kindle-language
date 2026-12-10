@@ -5,7 +5,7 @@ The website is a public static app. Anyone may visit it without a ChatGPT or Ope
 ## Set up the database
 
 1. Create a Supabase project.
-2. Run [schema.sql](schema.sql), then [002_import_batch.sql](migrations/002_import_batch.sql) and [003_dictionary_meanings.sql](migrations/003_dictionary_meanings.sql), in its SQL Editor.
+2. Run [schema.sql](schema.sql), then [002_import_batch.sql](migrations/002_import_batch.sql), [003_dictionary_meanings.sql](migrations/003_dictionary_meanings.sql), and [004_quiz_actions.sql](migrations/004_quiz_actions.sql), in its SQL Editor.
 3. In Authentication, enable email/password sign-up. Set the Site URL to the published site and add it to the Redirect URLs. Configure custom SMTP before opening registration to the public. Supabase’s built-in mailer only sends to project team members and has a two-emails-per-hour limit. Keep email confirmation enabled.
 4. Copy the project URL and **publishable** key from Project Settings. Never use a secret or service-role key in the browser.
 
@@ -28,4 +28,4 @@ For automatic USB imports on a Mac, use the repository's [local sync helper](../
 
 ## Study design
 
-The app uses the published `ts-fsrs` scheduler with 90% desired retention. Reviews due today come first; new words fill the remainder of the chosen daily target (default 25). It presents an English meaning and optionally a masked Kindle sentence, then asks the learner to recall the word. A hint reveals about 20% of the letters. A hint, wrong answer, or blank answer counts as **Again**; correct unaided answers can be rated Hard, Good, or Easy. A word needs a meaning before it enters the quiz. **Find missing definitions** fills gaps after import. Words may be marked **Done** (reversible) or permanently deleted.
+The app uses the published `ts-fsrs` scheduler with 90% desired retention. Reviews due today come first; new words fill the remainder of the chosen daily target (default 25). It presents an English meaning and optionally a masked Kindle sentence, then asks the learner to recall the word. A hint reveals about 20% of the letters. A correct answer counts as **Good**, including after a hint; an incorrect or blank answer counts as **Again**. One button saves the outcome and continues. **Skip today** hides a word until the next local midnight without recording a review. **Delete word** is available before and after checking an answer; deleted Kindle words stay deleted on later imports. A word needs a meaning before it enters the quiz. **Find missing definitions** fills gaps after import. Words may also be marked **Done** (reversible).
