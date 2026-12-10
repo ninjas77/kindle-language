@@ -7,7 +7,7 @@ const config = window.KINDLE_CONFIG;
 const configured = config?.supabaseUrl?.startsWith('https://') && !config.supabaseUrl.includes('YOUR-PROJECT') && config.supabasePublishableKey && !config.supabasePublishableKey.includes('YOUR-PUBLISHABLE');
 const client = configured ? createClient(config.supabaseUrl, config.supabasePublishableKey) : null;
 const scheduler = fsrs({ request_retention: 0.9, maximum_interval: 36500 });
-let user = null, profile = null, state = {words:[],stats:{}}, current = null, revealed = false, editId = null, authMode = 'login';
+let user = null, profile = null, state = {words:[],stats:{}}, current = null, revealed = false, guessResult = null, editId = null, authMode = 'login';
 let selectedLanguage = localStorage.getItem('kindle-language-deck') || 'all';
 const check = ({data,error}) => { if (error) throw Error(error.message); return data; };
 const todayStart = () => { const d = new Date(); d.setHours(0,0,0,0); return d.toISOString(); };
@@ -59,10 +59,10 @@ function renderStudy() {
     area.innerHTML=`<div class="study-card empty"><div style="font-size:43px">✦</div><h3>${atTarget?'Daily target reached':missing?'Add meanings to start reviewing':'All caught up for now'}</h3><p>${atTarget?'Return tomorrow, or raise your daily target above.':missing?'Kindle does not include definitions. Find one for '+escapeHtml(missing.word)+' and confirm it.':'Import more words or return when a review is due.'}</p><button class="primary" ${missing?`data-edit="${missing.id}"`:`data-go="${state.words.length?'words':'import'}"`}>${missing?'Add a meaning':state.words.length?'Browse words':'Import words'}</button></div>`;
     $('#study-subtitle').textContent='Recall, check, and revisit.'; return;
   }
-  if (!current||!available.some(w=>w.id===current.id)) {current=available[0];revealed=false;}
+  if (!current||!available.some(w=>w.id===current.id)) {current=available[0];revealed=false;guessResult=null;}
   const w=current,question=masked(w.context,w.word,w.stem),hasContext=question.includes('_______');
   $('#study-subtitle').textContent=`${available.length} ready today · Recall first, then check.`;
-  area.innerHTML=`<div class="study-card"><div class="study-top"><span>${hasContext?'Fill in the missing word':'Recall the word'}</span><span>${available.length} ready</span></div><p class="eyebrow" style="margin-top:30px">Meaning clue</p><p class="context">${escapeHtml(w.meaning)}</p>${hasContext?`<p class="context">“${question}”</p>`:''}<div class="book">${w.book?'From '+escapeHtml(w.book):'Your vocabulary'}</div><div class="study-bottom">${!revealed?`<input id="guess" class="text-input" placeholder="Type the word" autocomplete="off"><div class="buttonrow"><button id="reveal" class="primary">Check answer</button></div>`:`<div class="answer"><label>Answer</label><div>${escapeHtml(w.word)}</div></div><p class="muted" style="font-size:13px;margin:17px 0 0">Rate your recall honestly</p><div class="buttonrow"><button class="rating again" data-rating="again">Again</button><button class="rating" data-rating="hard">Hard</button><button class="rating" data-rating="good">Good</button><button class="rating easy" data-rating="easy">Easy</button></div>`}</div></div>`;
+  area.innerHTML=`<div class="study-card"><div class="study-top"><span>${hasContext?'Fill in the missing word':'Recall the word'}</span><span>${available.length} ready</span></div><p class="eyebrow" style="margin-top:30px">Meaning clue</p><p class="context">${escapeHtml(w.meaning)}</p>${hasContext?`<p class="context">“${question}”</p>`:''}<div class="book">${w.book?'From '+escapeHtml(w.book):'Your vocabulary'}</div><div class="study-bottom">${!revealed?`<input id="guess" class="text-input" placeholder="Type the word" autocomplete="off"><div class="buttonrow"><button id="reveal" class="primary">Check answer</button></div>`:`<div class="answer"><label>${guessResult===null?'Answer':guessResult.correct?'Correct':'Not quite'}</label><div>${escapeHtml(w.word)}</div></div><p class="muted" style="font-size:13px;margin:17px 0 0">${guessResult===null?'Rate your recall honestly':`Your answer: ${escapeHtml(guessResult.guess)}. ${guessResult.correct?'Good is suggested.':'Again is suggested.'} Choose your rating below.`}</p><div class="buttonrow"><button class="rating again" data-rating="again">Again</button><button class="rating" data-rating="hard">Hard</button><button class="rating" data-rating="good">Good</button><button class="rating easy" data-rating="easy">Easy</button></div>`}</div></div>`;
   if (!revealed) $('#guess')?.focus();
 }
 function renderWords() {
@@ -89,12 +89,10 @@ async function upload(file) {
   if(!file)return;
   message('Reading and importing your Kindle vocabulary…');
   try {
-    const items=await parseKindle(file), existing=await allWords(), byId=new Map(existing.filter(w=>w.kindle_id).map(w=>[w.kindle_id,w]));
-    const additions=[],updates=[];
-    for(const item of items) {const old=byId.get(item.kindle_id);if(old)updates.push({id:old.id,...item,context:item.context||old.context,book:item.book||old.book});else additions.push({user_id:user.id,...item});}
-    for(let i=0;i<additions.length;i+=100)check(await client.from('words').insert(additions.slice(i,i+100)));
-    for(const item of updates) {const {id,...fields}=item;check(await client.from('words').update(fields).eq('id',id).eq('user_id',user.id));}
-    message(`Imported ${additions.length} new words and refreshed ${updates.length} existing words. Review progress was kept.`);
+    const items=await parseKindle(file), existing=await allWords(), known=new Set(existing.map(w=>w.kindle_id));
+    for(let i=0;i<items.length;i+=100)check(await client.rpc('import_kindle_batch',{items:items.slice(i,i+100)}));
+    const added=items.filter(item=>!known.has(item.kindle_id)).length;
+    message(`Imported ${added} new words and refreshed ${items.length-added} existing words. Review progress was kept.`);
     await refresh();
   } catch(e) {message(e.message,true);}
 }
@@ -105,7 +103,7 @@ async function review(rating) {
   const next={...result.card,due:result.card.due.toISOString(),last_review:result.card.last_review?.toISOString()||null};
   check(await client.from('words').update({fsrs_card:next,due_at:next.due,repetitions:w.repetitions+1,last_reviewed_at:new Date().toISOString()}).eq('id',w.id).eq('user_id',user.id));
   check(await client.from('reviews').insert({user_id:user.id,word_id:w.id,rating}));
-  current=null;revealed=false;await refresh();
+  current=null;revealed=false;guessResult=null;await refresh();
 }
 async function findMeaning() {
   const word=$('#edit-word').value.trim(),lang=$('#edit-lang').value;if(!word)return;
@@ -150,7 +148,7 @@ $('#sign-out').addEventListener('click',async()=>{await client.auth.signOut();aw
 document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;try{
   if(b.dataset.deck){selectedLanguage=b.dataset.deck;localStorage.setItem('kindle-language-deck',selectedLanguage);current=null;revealed=false;renderDecks();renderWords();renderStudy();}
   if(b.dataset.tab)show(b.dataset.tab);if(b.dataset.go)show(b.dataset.go);
-  if(b.id==='reveal'){revealed=true;renderStudy();}if(b.dataset.rating)await review(b.dataset.rating);
+  if(b.id==='reveal'){const guess=$('#guess').value.trim();guessResult=guess?{guess,correct:guess.localeCompare(current.word,undefined,{sensitivity:'accent'})===0}:null;revealed=true;renderStudy();}if(b.dataset.rating)await review(b.dataset.rating);
   if(b.dataset.edit)await openWord(b.dataset.edit);
   if(b.dataset.retire){const w=state.words.find(x=>x.id===b.dataset.retire);check(await client.from('words').update({retired:!w.retired}).eq('id',w.id).eq('user_id',user.id));await refresh();}
   if(b.dataset.delete&&confirm('Permanently delete this word and its review history?')){check(await client.from('words').delete().eq('id',b.dataset.delete).eq('user_id',user.id));await refresh();}
@@ -158,5 +156,5 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
 }catch(err){alert(err.message);}});
 $('#word-form').addEventListener('submit',async e=>{e.preventDefault();const payload={word:$('#edit-word').value.trim(),lang:$('#edit-lang').value,meaning:$('#edit-meaning').value.trim(),context:$('#edit-context').value.trim()};try{if(editId)check(await client.from('words').update({lang:payload.lang,meaning:payload.meaning,context:payload.context}).eq('id',editId).eq('user_id',user.id));else check(await client.from('words').insert({user_id:user.id,...payload}));$('#modalback').classList.add('hidden');await refresh();}catch(err){alert(err.message);}});
 $('#daily-target').addEventListener('change',async e=>{try{const daily_target=Number(e.target.value);profile=check(await client.from('profiles').update({daily_target}).eq('user_id',user.id).select().single());await refresh();}catch(err){alert(err.message);}});
-$('#search').addEventListener('input',renderWords);$('#file').addEventListener('change',e=>upload(e.target.files[0]));const drop=$('#drop');drop.addEventListener('dragover',e=>{e.preventDefault();drop.classList.add('drag');});drop.addEventListener('dragleave',()=>drop.classList.remove('drag'));drop.addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('drag');upload(e.dataTransfer.files[0]);});document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#modalback').classList.add('hidden');if(e.key==='Enter'&&e.target.id==='guess'){revealed=true;renderStudy();}});
+$('#search').addEventListener('input',renderWords);$('#file').addEventListener('change',e=>upload(e.target.files[0]));const drop=$('#drop');drop.addEventListener('dragover',e=>{e.preventDefault();drop.classList.add('drag');});drop.addEventListener('dragleave',()=>drop.classList.remove('drag'));drop.addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('drag');upload(e.dataTransfer.files[0]);});document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#modalback').classList.add('hidden');if(e.key==='Enter'&&e.target.id==='guess')$('#reveal')?.click();});
 if(!client)authMessage('This deployment needs a Supabase project URL and publishable key.');else{client.auth.onAuthStateChange((event,session)=>{if(event==='PASSWORD_RECOVERY'){const password=prompt('Enter a new password (at least 6 characters):');if(password)client.auth.updateUser({password}).then(({error})=>authMessage(error?.message||'Password updated.'));}if(session?.user && (!user||session.user.id!==user.id))showApp(session.user).catch(e=>authMessage(e.message));});client.auth.getUser().then(({data})=>showApp(data.user)).catch(e=>authMessage(e.message));}

@@ -5,8 +5,8 @@ The website is a public static app. Anyone may visit it without a ChatGPT or Ope
 ## Set up the database
 
 1. Create a Supabase project.
-2. Run [schema.sql](schema.sql) in its SQL Editor.
-3. In Authentication, enable email/password sign-up. Set the Site URL to the published site and add it to the Redirect URLs. Set up a mail provider before inviting a large public audience; the default email service has limits.
+2. Run [schema.sql](schema.sql), then [002_import_batch.sql](migrations/002_import_batch.sql), in its SQL Editor.
+3. In Authentication, enable email/password sign-up. Set the Site URL to the published site and add it to the Redirect URLs. Configure custom SMTP before opening registration to the public. Supabase’s built-in mailer only sends to project team members and has a two-emails-per-hour limit. Keep email confirmation enabled.
 4. Copy the project URL and **publishable** key from Project Settings. Never use a secret or service-role key in the browser.
 
 ## Run locally
